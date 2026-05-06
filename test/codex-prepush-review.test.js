@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import {
-  buildPrompt,
   chooseBase,
   parsePrePushStdin
 } from "../bin/codex-prepush-review.js";
@@ -38,16 +37,6 @@ test("parsePrePushStdin reads Git pre-push ref lines", () => {
   }]);
 });
 
-test("buildPrompt includes review contract and changed files", () => {
-  const prompt = buildPrompt({
-    branch: "main",
-    base: "abc123",
-    changedFiles: ["src/app.js"]
-  });
-  assert.match(prompt, /CODEX_REVIEW_BLOCK/);
-  assert.match(prompt, /src\/app\.js/);
-});
-
 test("dry run creates a review report without invoking Codex", () => {
   const dir = makeRepo();
   try {
@@ -68,13 +57,13 @@ test("dry run creates a review report without invoking Codex", () => {
 
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /dry run completed/);
-    assert.equal(existsSync(join(dir, ".codex-review", "pre-push-review.md")), true);
+    assert.equal(existsSync(join(dir, ".git", "codex-review", "pre-push-review.md")), true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("Codex block marker stops the push", () => {
+test("successful Codex review allows the push", () => {
   const dir = makeRepo();
   try {
     writeFileSync(join(dir, "app.js"), "console.log('block');\n", "utf8");
@@ -98,8 +87,8 @@ test("Codex block marker stops the push", () => {
       }
     });
 
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, /blocking issue/);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /CODEX_REVIEW_BLOCK/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

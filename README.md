@@ -47,13 +47,13 @@ npm run install-hook
 git push
 ```
 
-hook は push 対象の差分を Codex にレビューさせ、結果を以下へ保存します。
+hook は push 対象の差分を Codex にレビューさせ、結果を Git 管理外の領域へ保存します。
 
 ```txt
-.codex-review/pre-push-review.md
+.git/codex-review/pre-push-review.md
 ```
 
-Codex の出力に `CODEX_REVIEW_BLOCK` が含まれる場合、push は停止します。
+Codex CLI 自体が失敗した場合、push は停止します。レビュー上の指摘はターミナルに表示され、レポートにも保存されます。
 
 ## 手動実行
 
