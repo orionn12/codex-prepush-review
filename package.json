@@ -9,6 +9,7 @@
   },
   "scripts": {
     "install-hook": "node scripts/install-hook.js",
+    "install-global-hook": "node scripts/install-global-hook.js",
     "review": "node bin/codex-prepush-review.js",
     "test": "node --test"
   },
