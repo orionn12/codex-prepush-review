@@ -133,7 +133,7 @@ export function chooseBase({ explicitBase, prePushRefs }) {
 }
 
 export function ensureReportDir(repoRoot) {
-  const result = git(["rev-parse", "--git-path", "codex-review"]);
+  const result = git(["rev-parse", "--git-path", "codex-review"], { cwd: repoRoot });
   const gitPath = result.status === 0 ? clean(result.stdout) : join(".git", "codex-review");
   const dir = isAbsolute(gitPath) ? gitPath : join(repoRoot, gitPath);
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });

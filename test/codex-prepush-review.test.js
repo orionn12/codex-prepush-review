@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -58,6 +58,33 @@ test("dry run creates a review report without invoking Codex", () => {
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /dry run completed/);
     assert.equal(existsSync(join(dir, ".git", "codex-review", "pre-push-review.md")), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("dry run from a subdirectory still writes inside the Git dir", () => {
+  const dir = makeRepo();
+  try {
+    mkdirSync(join(dir, "src"));
+    writeFileSync(join(dir, "src", "app.js"), "console.log('hello');\n", "utf8");
+    git(dir, ["add", "src/app.js"]);
+    git(dir, ["commit", "-m", "add app"]);
+
+    const base = git(dir, ["rev-parse", "HEAD~1"]);
+    const result = spawnSync(process.execPath, [cliPath], {
+      cwd: join(dir, "src"),
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        CODEX_REVIEW_BASE: base,
+        CODEX_REVIEW_DRY_RUN: "1"
+      }
+    });
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(existsSync(join(dir, ".git", "codex-review", "pre-push-review.md")), true);
+    assert.equal(existsSync(join(dir, ".git", "codex-review")), true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
