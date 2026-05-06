@@ -37,7 +37,7 @@ test("parsePrePushStdin reads Git pre-push ref lines", () => {
   }]);
 });
 
-test("dry run creates a review report without invoking Codex", () => {
+test("dry run prints review context without invoking Codex", () => {
   const dir = makeRepo();
   try {
     writeFileSync(join(dir, "app.js"), "console.log('hello');\n", "utf8");
@@ -57,13 +57,14 @@ test("dry run creates a review report without invoking Codex", () => {
 
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /dry run completed/);
-    assert.equal(existsSync(join(dir, ".git", "codex-review", "pre-push-review.md")), true);
+    assert.match(result.stdout, /app\.js/);
+    assert.equal(existsSync(join(dir, ".git", "codex-review", "pre-push-review.md")), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("dry run from a subdirectory still writes inside the Git dir", () => {
+test("dry run from a subdirectory does not write review files", () => {
   const dir = makeRepo();
   try {
     mkdirSync(join(dir, "src"));
@@ -83,8 +84,8 @@ test("dry run from a subdirectory still writes inside the Git dir", () => {
     });
 
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(existsSync(join(dir, ".git", "codex-review", "pre-push-review.md")), true);
-    assert.equal(existsSync(join(dir, ".git", "codex-review")), true);
+    assert.match(result.stdout, /src\/app\.js|src\\app\.js/);
+    assert.equal(existsSync(join(dir, ".git", "codex-review")), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

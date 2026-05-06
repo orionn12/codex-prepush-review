@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ZERO_SHA = "0000000000000000000000000000000000000000";
@@ -132,20 +131,6 @@ export function chooseBase({ explicitBase, prePushRefs }) {
   return getEmptyTree();
 }
 
-export function ensureReportDir(repoRoot) {
-  const result = git(["rev-parse", "--git-path", "codex-review"], { cwd: repoRoot });
-  const gitPath = result.status === 0 ? clean(result.stdout) : join(".git", "codex-review");
-  const dir = isAbsolute(gitPath) ? gitPath : join(repoRoot, gitPath);
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-  return dir;
-}
-
-export function saveReport(repoRoot, content) {
-  const reportPath = join(ensureReportDir(repoRoot), "pre-push-review.md");
-  writeFileSync(reportPath, content, "utf8");
-  return reportPath;
-}
-
 export function main(env = process.env) {
   const repoRoot = getRepoRoot();
   const prePushRefs = parsePrePushStdin(readStdin());
@@ -161,23 +146,12 @@ export function main(env = process.env) {
     return 0;
   }
 
-  const reportHeader = [
-    "# Codex Pre-push Review",
-    "",
-    `Branch: ${branch || "(unknown)"}`,
-    `Base: ${base}`,
-    "",
-    "## Changed Files",
-    "",
-    ...changedFiles.map((file) => `- ${file}`),
-    "",
-    "## Review",
-    ""
-  ].join("\n");
-
   if (env.CODEX_REVIEW_DRY_RUN === "1") {
-    const reportPath = saveReport(repoRoot, `${reportHeader}Dry run. Codex was not invoked.\n`);
-    console.log(`Codex pre-push review dry run completed: ${reportPath}`);
+    console.log("Codex pre-push review dry run completed. Codex was not invoked.");
+    console.log(`Branch: ${branch || "(unknown)"}`);
+    console.log(`Base: ${base}`);
+    console.log("Changed files:");
+    for (const file of changedFiles) console.log(`- ${file}`);
     return 0;
   }
 
@@ -186,19 +160,14 @@ export function main(env = process.env) {
   const result = run(codexCommand, codexArgs, { cwd: repoRoot });
   const reviewOutput = (result.stdout || "").trim();
   const diagnostics = (result.stderr || "").trim();
-  const report = diagnostics
-    ? `${reportHeader}${reviewOutput || "(no review output)"}\n\n## Diagnostics\n\n${diagnostics}\n`
-    : `${reportHeader}${reviewOutput || "(no review output)"}\n`;
-  const reportPath = saveReport(repoRoot, report);
 
   console.log(reviewOutput || "Codex review produced no output.");
   if (diagnostics) {
-    console.error(`Codex emitted diagnostics; full output saved in ${reportPath}`);
+    console.error("Codex emitted diagnostics:");
+    console.error(diagnostics);
   }
-  console.log(`\nCodex pre-push review saved: ${reportPath}`);
 
   if (result.status !== 0) {
-    if (diagnostics) console.error(diagnostics);
     console.error(`Codex review failed with exit code ${result.status}. Push stopped.`);
     return result.status || 1;
   }
