@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import test from "node:test";
+import {
+  buildPrompt,
+  chooseBase,
+  parsePrePushStdin
+} from "../bin/codex-prepush-review.js";
+
+const projectRoot = resolve(import.meta.dirname, "..");
+const cliPath = join(projectRoot, "bin", "codex-prepush-review.js");
+
+function git(cwd, args) {
+  return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+}
+
+function makeRepo() {
+  const dir = mkdtempSync(join(tmpdir(), "codex-prepush-review-"));
+  git(dir, ["init"]);
+  git(dir, ["config", "user.email", "test@example.com"]);
+  git(dir, ["config", "user.name", "Test User"]);
+  writeFileSync(join(dir, "README.md"), "# Test\n", "utf8");
+  git(dir, ["add", "README.md"]);
+  git(dir, ["commit", "-m", "initial"]);
+  return dir;
+}
+
+test("parsePrePushStdin reads Git pre-push ref lines", () => {
+  const refs = parsePrePushStdin("refs/heads/main abc refs/heads/main def\n");
+  assert.deepEqual(refs, [{
+    localRef: "refs/heads/main",
+    localSha: "abc",
+    remoteRef: "refs/heads/main",
+    remoteSha: "def"
+  }]);
+});
+
+test("buildPrompt includes review contract and changed files", () => {
+  const prompt = buildPrompt({
+    branch: "main",
+    base: "abc123",
+    changedFiles: ["src/app.js"]
+  });
+  assert.match(prompt, /CODEX_REVIEW_BLOCK/);
+  assert.match(prompt, /src\/app\.js/);
+});
+
+test("dry run creates a review report without invoking Codex", () => {
+  const dir = makeRepo();
+  try {
+    writeFileSync(join(dir, "app.js"), "console.log('hello');\n", "utf8");
+    git(dir, ["add", "app.js"]);
+    git(dir, ["commit", "-m", "add app"]);
+
+    const base = git(dir, ["rev-parse", "HEAD~1"]);
+    const result = spawnSync(process.execPath, [cliPath], {
+      cwd: dir,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        CODEX_REVIEW_BASE: base,
+        CODEX_REVIEW_DRY_RUN: "1"
+      }
+    });
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /dry run completed/);
+    assert.equal(existsSync(join(dir, ".codex-review", "pre-push-review.md")), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Codex block marker stops the push", () => {
+  const dir = makeRepo();
+  try {
+    writeFileSync(join(dir, "app.js"), "console.log('block');\n", "utf8");
+    git(dir, ["add", "app.js"]);
+    git(dir, ["commit", "-m", "add app"]);
+
+    const mockCodex = join(dir, process.platform === "win32" ? "mock-codex.cmd" : "mock-codex");
+    const mockBody = process.platform === "win32"
+      ? "@echo off\r\necho finding\r\necho CODEX_REVIEW_BLOCK\r\n"
+      : "#!/bin/sh\necho finding\necho CODEX_REVIEW_BLOCK\n";
+    writeFileSync(mockCodex, mockBody, "utf8");
+
+    const base = git(dir, ["rev-parse", "HEAD~1"]);
+    const result = spawnSync(process.execPath, [cliPath], {
+      cwd: dir,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        CODEX_REVIEW_BASE: base,
+        CODEX_REVIEW_CODEX_CMD: mockCodex
+      }
+    });
+
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /blocking issue/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
