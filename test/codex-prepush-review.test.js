@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import {
   chooseBase,
+  formatReviewBlock,
   parsePrePushStdin
 } from "../bin/codex-prepush-review.js";
 
@@ -35,6 +36,22 @@ test("parsePrePushStdin reads Git pre-push ref lines", () => {
     remoteRef: "refs/heads/main",
     remoteSha: "def"
   }]);
+});
+
+test("formatReviewBlock creates a UI-friendly full review block", () => {
+  const block = formatReviewBlock({
+    repoRoot: "C:\\repo",
+    branch: "main",
+    base: "origin/main",
+    changedFiles: ["src/app.js"],
+    reviewOutput: "No issues found."
+  });
+
+  assert.match(block, /CODEX PRE-PUSH REVIEW BEGIN/);
+  assert.match(block, /Repository: C:\\repo/);
+  assert.match(block, /- src\/app\.js/);
+  assert.match(block, /No issues found\./);
+  assert.match(block, /CODEX PRE-PUSH REVIEW END/);
 });
 
 test("dry run prints review context without invoking Codex", () => {
@@ -117,6 +134,8 @@ test("successful Codex review allows the push", () => {
 
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /CODEX_REVIEW_BLOCK/);
+    assert.match(result.stdout, /CODEX PRE-PUSH REVIEW BEGIN/);
+    assert.match(result.stdout, /CODEX PRE-PUSH REVIEW END/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

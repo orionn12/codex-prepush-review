@@ -1,78 +1,92 @@
 # codex-prepush-review
 
-Push 直前に Codex CLI のコードレビューを実行する Git hook サンプルです。
+Runs `codex review` before `git push` and prints the review to command output.
 
-## 前提
+This tool does not save review files. The intended workflow is:
 
-- Node.js 20 以上
+```txt
+User asks an agent to push
+Agent runs git push
+Git pre-push hook runs Codex review
+Agent copies the CODEX PRE-PUSH REVIEW block into the UI chat
+```
+
+## Requirements
+
+- Node.js 20 or newer
 - Git
 - Codex CLI
 
-この環境では以下で Codex CLI を確認できます。
+Check Codex CLI:
 
 ```sh
 codex --version
 codex login
 ```
 
-`codex login` は未ログイン時だけ実行してください。ChatGPT/Codex 側のログインを使う構成で、OpenAI API キーは不要です。
+`codex login` is only needed when Codex CLI is not already logged in. This uses the ChatGPT/Codex login flow; no OpenAI API key is required.
 
-## 全リポジトリ向けセットアップ
-
-どの Git リポジトリで push してもレビューを走らせたい場合はこちらを使います。
+## Install For All Repositories
 
 ```sh
 npm install
 npm run install-global-hook
 ```
 
-これで Git のグローバル設定 `core.hooksPath` に `~/.git-hooks` が入り、全リポジトリ共通の `pre-push` hook が動きます。
+This sets Git's global `core.hooksPath` to `~/.git-hooks`, so the same `pre-push` hook runs for repositories on this machine.
 
-既存リポジトリ固有の `pre-push` hook も使いたい場合は、対象リポジトリで `.git/hooks/pre-push.local` という名前に置いてください。グローバル hook が先にそれを実行します。
+If a repository also needs its own hook, place it at:
 
-## このリポジトリだけで使う場合
-
-```sh
-npm install
-npm run install-hook
+```txt
+.git/hooks/pre-push.local
 ```
 
-これで `.git/hooks/pre-push` が作成されます。
+The global hook runs `pre-push.local` first, then runs Codex review.
 
-## 使い方
+## Output
 
-通常どおり push します。
+On push, the hook prints a block like this:
+
+```txt
+===== CODEX PRE-PUSH REVIEW BEGIN =====
+Repository: C:\path\to\repo
+Branch: main
+Base: origin/main
+
+Changed files:
+- src/app.js
+
+Review:
+...
+===== CODEX PRE-PUSH REVIEW END =====
+```
+
+Agents should paste this whole block into the UI chat after they run `git push`.
+
+## Manual Run
 
 ```sh
+npm run review
+```
+
+PowerShell with an explicit base:
+
+```powershell
+$env:CODEX_REVIEW_BASE = "HEAD~1"
+npm run review
+Remove-Item Env:CODEX_REVIEW_BASE
+```
+
+## Diagnostics
+
+Successful reviews hide Codex CLI diagnostic logs by default. To show diagnostics:
+
+```powershell
+$env:CODEX_REVIEW_VERBOSE = "1"
 git push
 ```
 
-hook は push 対象の差分を Codex にレビューさせ、結果をターミナルに表示します。レビュー結果ファイルは作成しません。
-
-Codex CLI 自体が失敗した場合、push は停止します。レビュー上の指摘はターミナルに表示されます。
-
-Codex CLI の診断ログも見たい場合は `CODEX_REVIEW_VERBOSE=1` を設定してください。
-
-## 手動実行
-
-```sh
-npm run review
-```
-
-基準 ref を指定したい場合:
-
-```sh
-CODEX_REVIEW_BASE=origin/main npm run review
-```
-
-PowerShell:
-
-```powershell
-$env:CODEX_REVIEW_BASE = "origin/main"
-npm run review
-```
-
-## テスト
+## Test
 
 ```sh
 npm test

@@ -131,6 +131,22 @@ export function chooseBase({ explicitBase, prePushRefs }) {
   return getEmptyTree();
 }
 
+export function formatReviewBlock({ repoRoot, branch, base, changedFiles, reviewOutput }) {
+  return [
+    "===== CODEX PRE-PUSH REVIEW BEGIN =====",
+    `Repository: ${repoRoot}`,
+    `Branch: ${branch || "(unknown)"}`,
+    `Base: ${base}`,
+    "",
+    "Changed files:",
+    ...changedFiles.map((file) => `- ${file}`),
+    "",
+    "Review:",
+    reviewOutput || "Codex review produced no output.",
+    "===== CODEX PRE-PUSH REVIEW END ====="
+  ].join("\n");
+}
+
 export function main(env = process.env) {
   const repoRoot = getRepoRoot();
   const prePushRefs = parsePrePushStdin(readStdin());
@@ -161,7 +177,13 @@ export function main(env = process.env) {
   const reviewOutput = (result.stdout || "").trim();
   const diagnostics = (result.stderr || "").trim();
 
-  console.log(reviewOutput || "Codex review produced no output.");
+  console.log(formatReviewBlock({
+    repoRoot,
+    branch,
+    base,
+    changedFiles,
+    reviewOutput
+  }));
   if (diagnostics && env.CODEX_REVIEW_VERBOSE === "1") {
     console.error("Codex emitted diagnostics:");
     console.error(diagnostics);
