@@ -162,12 +162,16 @@ export function main(env = process.env) {
   const diagnostics = (result.stderr || "").trim();
 
   console.log(reviewOutput || "Codex review produced no output.");
-  if (diagnostics) {
+  if (diagnostics && env.CODEX_REVIEW_VERBOSE === "1") {
     console.error("Codex emitted diagnostics:");
     console.error(diagnostics);
   }
 
   if (result.status !== 0) {
+    if (diagnostics && env.CODEX_REVIEW_VERBOSE !== "1") {
+      console.error("Codex emitted diagnostics:");
+      console.error(diagnostics);
+    }
     console.error(`Codex review failed with exit code ${result.status}. Push stopped.`);
     return result.status || 1;
   }

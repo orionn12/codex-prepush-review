@@ -51,6 +51,8 @@ hook は push 対象の差分を Codex にレビューさせ、結果をター�
 
 Codex CLI 自体が失敗した場合、push は停止します。レビュー上の指摘はターミナルに表示されます。
 
+Codex CLI の診断ログも見たい場合は `CODEX_REVIEW_VERBOSE=1` を設定してください。
+
 ## 手動実行
 
 ```sh
