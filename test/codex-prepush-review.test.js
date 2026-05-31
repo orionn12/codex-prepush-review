@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import {
+  buildReviewPrompt,
   chooseBase,
   formatReviewBlock,
   parsePrePushStdin
@@ -43,15 +44,33 @@ test("formatReviewBlock creates a UI-friendly full review block", () => {
     repoRoot: "C:\\repo",
     branch: "main",
     base: "origin/main",
+    head: "abc123",
+    prePushRefs: [{
+      localRef: "refs/heads/main",
+      localSha: "abc123",
+      remoteRef: "refs/heads/main",
+      remoteSha: "def456"
+    }],
     changedFiles: ["src/app.js"],
     reviewOutput: "No issues found."
   });
 
   assert.match(block, /CODEX PRE-PUSH REVIEW BEGIN/);
   assert.match(block, /Repository: C:\\repo/);
+  assert.match(block, /Head: abc123/);
+  assert.match(block, /refs\/heads\/main abc123 -> refs\/heads\/main def456/);
   assert.match(block, /- src\/app\.js/);
   assert.match(block, /No issues found\./);
   assert.match(block, /CODEX PRE-PUSH REVIEW END/);
+});
+
+test("buildReviewPrompt asks for a Japanese product-quality evaluation", () => {
+  const prompt = buildReviewPrompt();
+
+  assert.match(prompt, /Japanese|日本語/);
+  assert.match(prompt, /完成度20%/);
+  assert.match(prompt, /修正には/);
+  assert.match(prompt, /product-quality evaluation/);
 });
 
 test("dry run prints review context without invoking Codex", () => {
@@ -65,6 +84,7 @@ test("dry run prints review context without invoking Codex", () => {
     const result = spawnSync(process.execPath, [cliPath], {
       cwd: dir,
       encoding: "utf8",
+      input: `refs/heads/main ${git(dir, ["rev-parse", "HEAD"])} refs/heads/main ${base}\n`,
       env: {
         ...process.env,
         CODEX_REVIEW_BASE: base,
@@ -74,6 +94,7 @@ test("dry run prints review context without invoking Codex", () => {
 
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /dry run completed/);
+    assert.match(result.stdout, /refs\/heads\/main/);
     assert.match(result.stdout, /app\.js/);
     assert.equal(existsSync(join(dir, ".git", "codex-review", "pre-push-review.md")), false);
   } finally {
@@ -125,6 +146,7 @@ test("successful Codex review allows the push", () => {
     const result = spawnSync(process.execPath, [cliPath], {
       cwd: dir,
       encoding: "utf8",
+      input: `refs/heads/master ${git(dir, ["rev-parse", "HEAD"])} refs/heads/master ${base}\n`,
       env: {
         ...process.env,
         CODEX_REVIEW_BASE: base,
@@ -134,6 +156,7 @@ test("successful Codex review allows the push", () => {
 
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /CODEX_REVIEW_BLOCK/);
+    assert.match(result.stdout, /refs\/heads\/master/);
     assert.match(result.stdout, /CODEX PRE-PUSH REVIEW BEGIN/);
     assert.match(result.stdout, /CODEX PRE-PUSH REVIEW END/);
   } finally {

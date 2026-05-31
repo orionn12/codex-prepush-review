@@ -57,11 +57,23 @@ Changed files:
 - src/app.js
 
 Review:
-...
+完成度80%
+
+この変更は src/app.js にユーザー入力の保存処理を追加するもののようです。
+ただし、下記のリスクがあります。
+
+1. 入力値の検証がありません
+修正には、保存前に必須項目と文字数を検証してください。
+
+2. 失敗時のテストがありません
+修正には、保存失敗時のエラー表示をテストに追加してください。
 ===== CODEX PRE-PUSH REVIEW END =====
 ```
 
 Agents should paste this whole block into the UI chat after they run `git push`.
+
+The review text is requested in Japanese and should include a completion estimate,
+the inferred purpose of the pushed change, concrete issues, and suggested fixes.
 
 ## Manual Run
 

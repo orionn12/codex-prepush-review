@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -58,6 +59,11 @@ export function getPreviousCommit() {
   return result.status === 0 ? clean(result.stdout) : "";
 }
 
+export function getHeadSha() {
+  const result = git(["rev-parse", "--verify", "HEAD"]);
+  return result.status === 0 ? clean(result.stdout) : "";
+}
+
 export function getEmptyTree() {
   const result = git(["hash-object", "-t", "tree", "/dev/null"]);
   if (result.status !== 0) {
@@ -92,9 +98,20 @@ export function getChangedFiles(base) {
     .filter(Boolean);
 }
 
+export function getDiff(base) {
+  let result = git(["diff", "--no-ext-diff", "--unified=80", `${base}...HEAD`]);
+  if (result.status !== 0) {
+    result = git(["diff", "--no-ext-diff", "--unified=80", base, "HEAD"]);
+  }
+  if (result.status !== 0) {
+    throw new Error(`Could not read changed diff: ${result.stderr || result.stdout}`);
+  }
+  return result.stdout || "";
+}
+
 export function readStdin() {
   try {
-    return process.stdin.isTTY ? "" : process.stdin.read()?.toString("utf8") ?? "";
+    return process.stdin.isTTY ? "" : readFileSync(0, "utf8");
   } catch {
     return "";
   }
@@ -131,12 +148,66 @@ export function chooseBase({ explicitBase, prePushRefs }) {
   return getEmptyTree();
 }
 
-export function formatReviewBlock({ repoRoot, branch, base, changedFiles, reviewOutput }) {
+export function formatPushRefs(prePushRefs) {
+  if (!prePushRefs.length) return ["(not provided)"];
+  return prePushRefs.map((ref) => {
+    const local = `${ref.localRef} ${ref.localSha}`;
+    const remote = `${ref.remoteRef} ${ref.remoteSha}`;
+    return `- ${local} -> ${remote}`;
+  });
+}
+
+export function buildReviewPrompt() {
+  return [
+    "Review the pushed changes as a product-quality evaluation, not only as a terse bug list.",
+    "Write the review in Japanese.",
+    "Start with a completion estimate like `完成度20%`.",
+    "Then briefly infer what this program or change appears to do.",
+    "List concrete bugs, risks, missing behavior, or test gaps that affect the pushed target.",
+    "For each issue, include a practical fix direction after `修正には`.",
+    "If there are no blocking issues, still provide the completion estimate, a short rationale, and any remaining improvement points.",
+    "Keep the output concise enough to paste into a chat UI."
+  ].join("\n");
+}
+
+export function buildReviewInput({ base, head, changedFiles, diff, reviewPrompt }) {
+  return [
+    reviewPrompt,
+    "",
+    "Important:",
+    "- Do not modify files.",
+    "- Do not run commands.",
+    "- Review only the pushed diff included below.",
+    "",
+    `Base: ${base}`,
+    `Head: ${head || "(unknown)"}`,
+    "",
+    "Changed files:",
+    ...changedFiles.map((file) => `- ${file}`),
+    "",
+    "Diff:",
+    diff || "(diff is empty)"
+  ].join("\n");
+}
+
+export function formatReviewBlock({
+  repoRoot,
+  branch,
+  base,
+  head,
+  prePushRefs = [],
+  changedFiles,
+  reviewOutput
+}) {
   return [
     "===== CODEX PRE-PUSH REVIEW BEGIN =====",
     `Repository: ${repoRoot}`,
     `Branch: ${branch || "(unknown)"}`,
     `Base: ${base}`,
+    `Head: ${head || "(unknown)"}`,
+    "",
+    "Push refs:",
+    ...formatPushRefs(prePushRefs),
     "",
     "Changed files:",
     ...changedFiles.map((file) => `- ${file}`),
@@ -155,7 +226,9 @@ export function main(env = process.env) {
     prePushRefs
   });
   const branch = getCurrentBranch();
+  const head = getHeadSha();
   const changedFiles = getChangedFiles(base);
+  const diff = getDiff(base);
 
   if (changedFiles.length === 0) {
     console.log("Codex pre-push review: no outgoing changes detected.");
@@ -166,13 +239,18 @@ export function main(env = process.env) {
     console.log("Codex pre-push review dry run completed. Codex was not invoked.");
     console.log(`Branch: ${branch || "(unknown)"}`);
     console.log(`Base: ${base}`);
+    console.log(`Head: ${head || "(unknown)"}`);
+    console.log("Push refs:");
+    for (const ref of formatPushRefs(prePushRefs)) console.log(ref);
     console.log("Changed files:");
     for (const file of changedFiles) console.log(`- ${file}`);
     return 0;
   }
 
   const codexCommand = env.CODEX_REVIEW_CODEX_CMD || "codex";
-  const codexArgs = ["review", "--base", base];
+  const reviewPrompt = env.CODEX_REVIEW_PROMPT || buildReviewPrompt();
+  const reviewInput = buildReviewInput({ base, head, changedFiles, diff, reviewPrompt });
+  const codexArgs = ["exec", reviewInput];
   const result = run(codexCommand, codexArgs, { cwd: repoRoot });
   const reviewOutput = (result.stdout || "").trim();
   const diagnostics = (result.stderr || "").trim();
@@ -181,6 +259,8 @@ export function main(env = process.env) {
     repoRoot,
     branch,
     base,
+    head,
+    prePushRefs,
     changedFiles,
     reviewOutput
   }));

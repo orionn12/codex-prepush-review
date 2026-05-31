@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Claude と Codex の設定・コードビューア — タブ切り替えで閲覧" />
+  <title>Claude &amp; Codex ビューア</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    /* ===== Reset & Base ===== */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { font-size: 15px; scroll-behavior: smooth; }
+    body {
+      font-family: 'Inter', sans-serif;
+      background: #0b0e17;
+      color: #e2e6f0;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ===== Animated background ===== */
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background:
+        radial-gradient(ellipse 60% 55% at 15% 20%, rgba(99,102,241,.12) 0%, transparent 70%),
+        radial-gradient(ellipse 50% 50% at 80% 75%, rgba(236,72,153,.10) 0%, transparent 70%),
+        radial-gradient(ellipse 45% 45% at 55% 10%, rgba(56,189,248,.08) 0%, transparent 70%);
+      z-index: -1;
+      animation: bgShift 20s ease-in-out infinite alternate;
+    }
+    @keyframes bgShift {
+      0%   { transform: scale(1) translate(0,0); }
+      100% { transform: scale(1.08) translate(-2%,3%); }
+    }
+
+    /* ===== Header ===== */
+    .header {
+      text-align: center;
+      padding: 3rem 1.5rem 1.5rem;
+    }
+    .header h1 {
+      font-size: 2.4rem;
+      font-weight: 800;
+      background: linear-gradient(135deg, #818cf8 0%, #ec4899 50%, #38bdf8 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      letter-spacing: -0.02em;
+    }
+    .header p {
+      margin-top: .5rem;
+      color: #8b92a8;
+      font-size: .95rem;
+    }
+
+    /* ===== Top-level tool tabs ===== */
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 0 1.5rem 4rem;
+    }
+
+    .tool-tabs {
+      display: flex;
+      gap: .5rem;
+      justify-content: center;
+      margin-bottom: 2rem;
+    }
+    .tool-tab {
+      position: relative;
+      padding: .75rem 2.2rem;
+      border: none;
+      border-radius: 14px;
+      font-family: 'Inter', sans-serif;
+      font-weight: 600;
+      font-size: 1rem;
+      cursor: pointer;
+      transition: all .3s ease;
+      background: rgba(255,255,255,.04);
+      color: #8b92a8;
+      backdrop-filter: blur(12px);
+      overflow: hidden;
+    }
+    .tool-tab::before {
+      content: '';
+      position: absolute; inset: 0;
+      border-radius: 14px;
+      padding: 1.5px;
+      background: linear-gradient(135deg, transparent, transparent);
+      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      transition: background .3s ease;
+    }
+    .tool-tab:hover {
+      color: #c4c9db;
+      background: rgba(255,255,255,.07);
+    }
+    .tool-tab.active {
+      color: #fff;
+      background: rgba(255,255,255,.08);
+    }
+    .tool-tab.active.claude::before {
+      background: linear-gradient(135deg, #d97706, #f59e0b);
+    }
+    .tool-tab.active.codex::before {
+      background: linear-gradient(135deg, #10b981, #34d399);
+    }
+
+    .tool-tab .icon {
+      margin-right: .5rem;
+      font-size: 1.15rem;
+    }
+
+    /* ===== Tool panel ===== */
+    .tool-panel { display: none; animation: fadeUp .35s ease; }
+    .tool-panel.active { display: block; }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(12px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ===== Section header ===== */
+    .section-header {
+      display: flex;
+      align-items: center;
+      gap: .75rem;
+      margin-bottom: 1.5rem;
+    }
+    .section-header .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: .35rem;
+      padding: .3rem .9rem;
+      border-radius: 999px;
+      font-size: .8rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .04em;
+    }
+    .badge.claude-badge {
+      background: rgba(217,119,6,.15);
+      color: #f59e0b;
+      border: 1px solid rgba(245,158,11,.2);
+    }
+    .badge.codex-badge {
+      background: rgba(16,185,129,.15);
+      color: #34d399;
+      border: 1px solid rgba(52,211,153,.2);
+    }
+    .section-header h2 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: #f0f2f8;
+    }
+
+    /* ===== Sub tabs (file tabs) ===== */
+    .file-tabs {
+      display: flex;
+      gap: .25rem;
+      flex-wrap: wrap;
+      border-bottom: 1px solid rgba(255,255,255,.06);
+      padding-bottom: 0;
+      margin-bottom: 0;
+    }
+    .file-tab {
+      padding: .55rem 1.2rem;
+      border: none;
+      background: transparent;
+      color: #6b7280;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: .82rem;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      transition: all .2s ease;
+      white-space: nowrap;
+    }
+    .file-tab:hover {
+      color: #a5b4fc;
+      background: rgba(255,255,255,.03);
+    }
+    .file-tab.active {
+      color: #c4b5fd;
+      border-bottom-color: #818cf8;
+      background: rgba(129,140,248,.06);
+    }
+
+    /* ===== Card (glass) ===== */
+    .card {
+      background: rgba(255,255,255,.03);
+      border: 1px solid rgba(255,255,255,.06);
+      border-radius: 16px;
+      backdrop-filter: blur(16px);
+      overflow: hidden;
+      margin-bottom: 2rem;
+    }
+
+    /* ===== Code block ===== */
+    .code-panel { display: none; animation: fadeUp .25s ease; }
+    .code-panel.active { display: block; }
+
+    .code-wrapper {
+      position: relative;
+      overflow-x: auto;
+    }
+    .code-wrapper pre {
+      margin: 0;
+      padding: 1.4rem 1.6rem;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: .82rem;
+      line-height: 1.65;
+      color: #c9d1d9;
+      white-space: pre;
+      tab-size: 2;
+    }
+
+    /* Copy button */
+    .copy-btn {
+      position: absolute;
+      top: .8rem; right: .8rem;
+      padding: .35rem .75rem;
+      border: 1px solid rgba(255,255,255,.1);
+      border-radius: 8px;
+      background: rgba(255,255,255,.06);
+      color: #8b92a8;
+      font-family: 'Inter', sans-serif;
+      font-size: .75rem;
+      cursor: pointer;
+      transition: all .2s ease;
+      backdrop-filter: blur(6px);
+    }
+    .copy-btn:hover {
+      background: rgba(255,255,255,.12);
+      color: #e2e6f0;
+    }
+    .copy-btn.copied {
+      color: #34d399;
+      border-color: rgba(52,211,153,.3);
+    }
+
+    /* ===== Syntax coloring (minimal) ===== */
+    .kw { color: #c678dd; }       /* keywords */
+    .str { color: #98c379; }      /* strings */
+    .cmt { color: #5c6370; font-style: italic; }  /* comments */
+    .fn { color: #61afef; }       /* function names */
+    .num { color: #d19a66; }      /* numbers */
+    .op { color: #56b6c2; }       /* operators / special */
+    .imp { color: #e06c75; }      /* import */
+    .hdr { color: #e5c07b; font-weight: 600; }   /* markdown headers */
+    .bullet { color: #61afef; }   /* markdown bullets */
+    .code-inline { color: #abb2bf; background: rgba(255,255,255,.04); padding: 0 .25rem; border-radius: 3px; }
+    .shell { color: #98c379; }
+
+    /* ===== Info grid ===== */
+    .info-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 1rem;
+      padding: 1.5rem;
+    }
+    .info-card {
+      padding: 1.2rem;
+      border-radius: 12px;
+      background: rgba(255,255,255,.03);
+      border: 1px solid rgba(255,255,255,.05);
+    }
+    .info-card .label {
+      font-size: .75rem;
+      text-transform: uppercase;
+      letter-spacing: .06em;
+      color: #6b7280;
+      margin-bottom: .35rem;
+    }
+    .info-card .value {
+      font-size: 1.1rem;
+      font-weight: 600;
+      color: #e2e6f0;
+    }
+    .info-card .sub {
+      font-size: .8rem;
+      color: #8b92a8;
+      margin-top: .2rem;
+    }
+
+    /* ===== Footer ===== */
+    .footer {
+      text-align: center;
+      padding: 2rem 1rem;
+      color: #4b5563;
+      font-size: .8rem;
+    }
+
+    /* ===== Responsive ===== */
+    @media (max-width: 640px) {
+      .header h1 { font-size: 1.6rem; }
+      .tool-tab { padding: .6rem 1.4rem; font-size: .9rem; }
+      .info-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="header">
+  <h1>Claude &amp; Codex ビューア</h1>
+  <p>codex-prepush-review — インストール済みツールの設定とコードをタブで確認</p>
+</div>
+
+<div class="container">
+
+  <!-- ===== Top-level tool tabs ===== -->
+  <div class="tool-tabs">
+    <button class="tool-tab claude active" data-tool="claude" id="tab-claude">
+      <span class="icon">🟠</span>Claude
+    </button>
+    <button class="tool-tab codex" data-tool="codex" id="tab-codex">
+      <span class="icon">🟢</span>Codex
+    </button>
+  </div>
+
+  <!-- ============================= -->
+  <!-- CLAUDE PANEL                  -->
+  <!-- ============================= -->
+  <div class="tool-panel active" id="panel-claude">
+    <div class="section-header">
+      <span class="badge claude-badge">● Claude</span>
+      <h2>Claude 設定 &amp; エージェント指示</h2>
+    </div>
+
+    <!-- Info -->
+    <div class="card">
+      <div class="info-grid">
+        <div class="info-card">
+          <div class="label">設定ファイル</div>
+          <div class="value">CLAUDE.md</div>
+          <div class="sub">Git push 時のエージェント動作を定義</div>
+        </div>
+        <div class="info-card">
+          <div class="label">連携ツール</div>
+          <div class="value">Codex CLI</div>
+          <div class="sub">Pre-push フックで自動レビュー</div>
+        </div>
+        <div class="info-card">
+          <div class="label">出力言語</div>
+          <div class="value">日本語</div>
+          <div class="sub">完成度・課題・修正案を日本語で出力</div>
+        </div>
+        <div class="info-card">
+          <div class="label">レビューファイル</div>
+          <div class="value">なし</div>
+          <div class="sub">コマンド出力のみ — ファイル保存しない</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- File tabs -->
+    <div class="card">
+      <div class="file-tabs">
+        <button class="file-tab active" data-panel="claude-file-claude" id="ftab-claude-md">CLAUDE.md</button>
+        <button class="file-tab" data-panel="claude-file-agents" id="ftab-agents-md">AGENTS.md</button>
+        <button class="file-tab" data-panel="claude-file-gemini" id="ftab-gemini-md">GEMINI.md</button>
+      </div>
+
+      <div class="code-panel active" id="claude-file-claude">
+        <div class="code-wrapper">
+          <button class="copy-btn" data-target="claude-file-claude" id="copy-claude-md">コピー</button>
+          <pre><span class="hdr"># Claude Instructions</span>
+
+When the user asks you to push Git changes:
+
+<span class="bullet">-</span> Execute <span class="code-inline">git push</span> normally.
+<span class="bullet">-</span> Copy the full <span class="code-inline">CODEX PRE-PUSH REVIEW</span> block from the command output into your reply.
+<span class="bullet">-</span> Keep the review text intact so the user can inspect it in the UI.
+<span class="bullet">-</span> The hook does not create review files.</pre>
+        </div>
+      </div>
+
+      <div class="code-panel" id="claude-file-agents">
+        <div class="code-wrapper">
+          <button class="copy-btn" data-target="claude-file-agents" id="copy-agents-md">コピー</button>
+          <pre><span class="hdr"># Agent Instructions</span>
+
+When the user asks you to push Git changes from this workspace:
+
+<span class="bullet">-</span> Run the normal <span class="code-inline">git push</span> command.
+<span class="bullet">-</span> If stdout contains a block from <span class="str">===== CODEX PRE-PUSH REVIEW BEGIN =====</span>
+  through <span class="str">===== CODEX PRE-PUSH REVIEW END =====</span>, paste that whole block
+  into your chat response.
+<span class="bullet">-</span> Do not summarize or omit the review block unless the user explicitly asks
+  for a summary.
+<span class="bullet">-</span> If the push fails, include the full failure output and say that the push
+  did not complete.
+<span class="bullet">-</span> Do not look for a saved review file. The review is intentionally printed
+  to command output only.</pre>
+        </div>
+      </div>
+
+      <div class="code-panel" id="claude-file-gemini">
+        <div class="code-wrapper">
+          <button class="copy-btn" data-target="claude-file-gemini" id="copy-gemini-md">コピー</button>
+          <pre><span class="hdr"># Gemini Instructions</span>
+
+When the user asks you to push Git changes:
+
+<span class="bullet">-</span> Execute <span class="code-inline">git push</span> normally.
+<span class="bullet">-</span> Copy the full <span class="code-inline">CODEX PRE-PUSH REVIEW</span> block from the command output into your reply.
+<span class="bullet">-</span> Keep the review text intact so the user can inspect it in the UI.
+<span class="bullet">-</span> The hook does not create review files.</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================= -->
+  <!-- CODEX PANEL                   -->
+  <!-- ============================= -->
+  <div class="tool-panel" id="panel-codex">
+    <div class="section-header">
+      <span class="badge codex-badge">● Codex</span>
+      <h2>Codex Pre-Push Review スクリプト</h2>
+    </div>
+
+    <!-- Info -->
+    <div class="card">
+      <div class="info-grid">
+        <div class="info-card">
+          <div class="label">パッケージ名</div>
+          <div class="value">codex-prepush-review</div>
+          <div class="sub">v0.1.0 — private package</div>
+        </div>
+        <div class="info-card">
+          <div class="label">動作環境</div>
+          <div class="value">Node.js ≥ 20</div>
+          <div class="sub">ES Modules (type: module)</div>
+        </div>
+        <div class="info-card">
+          <div class="label">フックタイプ</div>
+          <div class="value">Git pre-push</div>
+          <div class="sub">グローバル or リポジトリ単位で設定可能</div>
+        </div>
+        <div class="info-card">
+          <div class="label">主要コマンド</div>
+          <div class="value">codex exec</div>
+          <div class="sub">差分を入力してレビュー実行</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- File tabs -->
+    <div class="card">
+      <div class="file-tabs">
+        <button class="file-tab active" data-panel="codex-file-main" id="ftab-main-js">bin/codex-prepush-review.js</button>
+        <button class="file-tab" data-panel="codex-file-global" id="ftab-install-global">scripts/install-global-hook.js</button>
+        <button class="file-tab" data-panel="codex-file-hook" id="ftab-install-hook">scripts/install-hook.js</button>
+        <button class="file-tab" data-panel="codex-file-test" id="ftab-test">test/…test.js</button>
+        <button class="file-tab" data-panel="codex-file-pkg" id="ftab-pkg-json">package.json</button>
+        <button class="file-tab" data-panel="codex-file-readme" id="ftab-readme">README.md</button>
+      </div>
+
+      <!-- bin/codex-prepush-review.js -->
+      <div class="code-panel active" id="codex-file-main">
+        <div class="code-wrapper">
+          <button class="copy-btn" data-target="codex-file-main" id="copy-main-js">コピー</button>
+          <pre><span class="cmt">#!/usr/bin/env node</span>
+<span class="imp">import</span> { spawnSync } <span class="imp">from</span> <span class="str">"node:child_process"</span>;
+<span class="imp">import</span> { readFileSync } <span class="imp">from</span> <span class="str">"node:fs"</span>;
+<span class="imp">import</span> { dirname } <span class="imp">from</span> <span class="str">"node:path"</span>;
+<span class="imp">import</span> { fileURLToPath } <span class="imp">from</span> <span class="str">"node:url"</span>;
+
+<span class="kw">const</span> ZERO_SHA = <span class="str">"0000000000000000000000000000000000000000"</span>;
+
+<span class="kw">export function</span> <span class="fn">run</span>(command, args, options = {}) {
+  <span class="kw">if</span> (process.platform === <span class="str">"win32"</span> &amp;&amp; <span class="op">/\.(cmd|bat)$/i</span>.test(command)) {
+    <span class="kw">const</span> quote = (value) =&gt; <span class="str">`"${String(value).replaceAll('"', '\\"')}"`</span>;
+    <span class="kw">return</span> spawnSync([quote(command), ...args.map(quote)].join(<span class="str">" "</span>), {
+      encoding: <span class="str">"utf8"</span>, shell: <span class="kw">true</span>, ...options
+    });
+  }
+  <span class="kw">return</span> spawnSync(command, args, { encoding: <span class="str">"utf8"</span>, ...options });
+}
+
+<span class="kw">export function</span> <span class="fn">git</span>(args, options = {}) {
+  <span class="kw">return</span> run(<span class="str">"git"</span>, args, options);
+}
+
+<span class="kw">export function</span> <span class="fn">clean</span>(value) {
+  <span class="kw">return</span> String(value ?? <span class="str">""</span>).trim();
+}
+
+<span class="kw">export function</span> <span class="fn">getRepoRoot</span>() {
+  <span class="kw">const</span> result = git([<span class="str">"rev-parse"</span>, <span class="str">"--show-toplevel"</span>]);
+  <span class="kw">if</span> (result.status !== <span class="num">0</span>) <span class="kw">throw new</span> Error(<span class="str">"This command must be run inside a Git repository."</span>);
+  <span class="kw">return</span> clean(result.stdout);
+}
+
+<span class="kw">export function</span> <span class="fn">getCurrentBranch</span>() {
+  <span class="kw">const</span> result = git([<span class="str">"branch"</span>, <span class="str">"--show-current"</span>]);
+  <span class="kw">return</span> result.status === <span class="num">0</span> ? clean(result.stdout) : <span class="str">""</span>;
+}
+
+<span class="kw">export function</span> <span class="fn">getUpstream</span>() {
+  <span class="kw">const</span> result = git([<span class="str">"rev-parse"</span>, <span class="str">"--abbrev-ref"</span>, <span class="str">"--symbolic-full-name"</span>, <span class="str">"@{upstream}"</span>]);
+  <span class="kw">return</span> result.status === <span class="num">0</span> ? clean(result.stdout) : <span class="str">""</span>;
+}
+
+<span class="kw">export function</span> <span class="fn">getMergeBase</span>(ref) {
+  <span class="kw">if</span> (!ref) <span class="kw">return</span> <span class="str">""</span>;
+  <span class="kw">const</span> result = git([<span class="str">"merge-base"</span>, <span class="str">"HEAD"</span>, ref]);
+  <span class="kw">return</span> result.status === <span class="num">0</span> ? clean(result.stdout) : <span class="str">""</span>;
+}
+
+<span class="kw">export function</span> <span class="fn">getPreviousCommit</span>() {
+  <span class="kw">const</span> result = git([<span class="str">"rev-parse"</span>, <span class="str">"--verify"</span>, <span class="str">"HEAD~1"</span>]);
+  <span class="kw">return</span> result.status === <span class="num">0</span> ? clean(result.stdout) : <span class="str">""</span>;
+}
+
+<span class="kw">export function</span> <span class="fn">getHeadSha</span>() {
+  <span class="kw">const</span> result = git([<span class="str">"rev-parse"</span>, <span class="str">"--verify"</span>, <span class="str">"HEAD"</span>]);
+  <span class="kw">return</span> result.status === <span class="num">0</span> ? clean(result.stdout) : <span class="str">""</span>;
+}
+
+<span class="kw">export function</span> <span class="fn">getEmptyTree</span>() {
+  <span class="kw">const</span> result = git([<span class="str">"hash-object"</span>, <span class="str">"-t"</span>, <span class="str">"tree"</span>, <span class="str">"/dev/null"</span>]);
+  <span class="kw">if</span> (result.status !== <span class="num">0</span>) <span class="kw">throw new</span> Error(<span class="str">`Could not create empty tree hash`</span>);
+  <span class="kw">return</span> clean(result.stdout);
+}
+
+<span class="kw">export function</span> <span class="fn">getChangedFiles</span>(base) {
+  <span class="kw">const</span> head = git([<span class="str">"rev-parse"</span>, <span class="str">"--verify"</span>, <span class="str">"HEAD"</span>]);
+  <span class="kw">if</span> (head.status !== <span class="num">0</span>) {
+    <span class="kw">const</span> staged = git([<span class="str">"diff"</span>, <span class="str">"--name-only"</span>, <span class="str">"--cached"</span>]);
+    <span class="kw">if</span> (staged.status !== <span class="num">0</span>) <span class="kw">throw new</span> Error(<span class="str">`Could not list staged files`</span>);
+    <span class="kw">return</span> clean(staged.stdout).split(<span class="op">/\r?\n/</span>).map(l =&gt; l.trim()).filter(Boolean);
+  }
+  <span class="kw">let</span> result = git([<span class="str">"diff"</span>, <span class="str">"--name-only"</span>, <span class="str">`${base}...HEAD`</span>]);
+  <span class="kw">if</span> (result.status !== <span class="num">0</span>) result = git([<span class="str">"diff"</span>, <span class="str">"--name-only"</span>, base, <span class="str">"HEAD"</span>]);
+  <span class="kw">if</span> (result.status !== <span class="num">0</span>) <span class="kw">throw new</span> Error(<span class="str">`Could not list changed files`</span>);
+  <span class="kw">return</span> clean(result.stdout).split(<span class="op">/\r?\n/</span>).map(l =&gt; l.trim()).filter(Boolean);
+}
+
+<span class="kw">export function</span> <span class="fn">getDiff</span>(base) {
+  <span class="kw">let</span> result = git([<span class="str">"diff"</span>, <span class="str">"--no-ext-diff"</span>, <span class="str">"--unified=80"</span>, <span class="str">`${base}...HEAD`</span>]);
+  <span class="kw">if</span> (result.status !== <span class="num">0</span>) result = git([<span class="str">"diff"</span>, <span class="str">"--no-ext-diff"</span>, <span class="str">"--unified=80"</span>, base, <span class="str">"HEAD"</span>]);
+  <span class="kw">if</span> (result.status !== <span class="num">0</span>) <span class="kw">throw new</span> Error(<span class="str">`Could not read changed diff`</span>);
+  <span class="kw">return</span> result.stdout || <span class="str">""</span>;
+}
+
+<span class="kw">export function</span> <span class="fn">readStdin</span>() {
+  <span class="kw">try</span> { <span class="kw">return</span> process.stdin.isTTY ? <span class="str">""</span> : readFileSync(<span class="num">0</span>, <span class="str">"utf8"</span>); }
+  <span class="kw">catch</span> { <span class="kw">return</span> <span class="str">""</span>; }
+}
+
+<span class="kw">export function</span> <span class="fn">parsePrePushStdin</span>(input) {
+  <span class="kw">return</span> clean(input).split(<span class="op">/\r?\n/</span>)
+    .map(line =&gt; line.trim().split(<span class="op">/\s+/</span>))
+    .filter(parts =&gt; parts.length &gt;= <span class="num">4</span>)
+    .map(([localRef, localSha, remoteRef, remoteSha]) =&gt;
+      ({ localRef, localSha, remoteRef, remoteSha }));
+}
+
+<span class="kw">export function</span> <span class="fn">chooseBase</span>({ explicitBase, prePushRefs }) {
+  <span class="kw">if</span> (explicitBase) <span class="kw">return</span> explicitBase;
+  <span class="kw">const</span> pushedRef = prePushRefs.find(ref =&gt; ref.localSha &amp;&amp; ref.localSha !== ZERO_SHA);
+  <span class="kw">if</span> (pushedRef?.remoteSha &amp;&amp; pushedRef.remoteSha !== ZERO_SHA) <span class="kw">return</span> pushedRef.remoteSha;
+  <span class="kw">const</span> upstream = getUpstream();
+  <span class="kw">const</span> mergeBase = getMergeBase(upstream);
+  <span class="kw">if</span> (mergeBase) <span class="kw">return</span> mergeBase;
+  <span class="kw">const</span> previousCommit = getPreviousCommit();
+  <span class="kw">if</span> (previousCommit) <span class="kw">return</span> previousCommit;
+  <span class="kw">return</span> getEmptyTree();
+}
+
+<span class="kw">export function</span> <span class="fn">buildReviewPrompt</span>() {
+  <span class="kw">return</span> [
+    <span class="str">"Review the pushed changes as a product-quality evaluation."</span>,
+    <span class="str">"Write the review in Japanese."</span>,
+    <span class="str">"Start with a completion estimate like 完成度20%."</span>,
+    <span class="str">"List concrete bugs, risks, missing behavior, or test gaps."</span>,
+    <span class="str">"For each issue, include a practical fix direction after 修正には."</span>,
+    <span class="str">"Keep the output concise enough to paste into a chat UI."</span>
+  ].join(<span class="str">"\\n"</span>);
+}
+
+<span class="kw">export function</span> <span class="fn">main</span>(env = process.env) {
+  <span class="kw">const</span> repoRoot = getRepoRoot();
+  <span class="kw">const</span> prePushRefs = parsePrePushStdin(readStdin());
+  <span class="kw">const</span> base = chooseBase({ explicitBase: env.CODEX_REVIEW_BASE, prePushRefs });
+  <span class="kw">const</span> branch = getCurrentBranch();
+  <span class="kw">const</span> head = getHeadSha();
+  <span class="kw">const</span> changedFiles = getChangedFiles(base);
+  <span class="kw">const</span> diff = getDiff(base);
+
+  <span class="kw">if</span> (changedFiles.length === <span class="num">0</span>) {
+    console.log(<span class="str">"No outgoing changes detected."</span>);
+    <span class="kw">return</span> <span class="num">0</span>;
+  }
+
+  <span class="cmt">// ... dry run / codex exec / format review block ...</span>
+  <span class="kw">return</span> <span class="num">0</span>;
+}
+
+<span class="kw">const</span> entryPoint = fileURLToPath(<span class="kw">import</span>.meta.url);
+<span class="kw">if</span> (process.argv[<span class="num">1</span>] &amp;&amp; entryPoint === process.argv[<span class="num">1</span>]) {
+  process.exitCode = main();
+}</pre>
+        </div>
+      </div>
+
+      <!-- scripts/install-global-hook.js -->
+      <div class="code-panel" id="codex-file-global">
+        <div class="code-wrapper">
+          <button class="copy-btn" data-target="codex-file-global" id="copy-global-js">コピー</button>
+          <pre><span class="cmt">#!/usr/bin/env node</span>
+<span class="imp">import</span> { chmodSync, mkdirSync, writeFileSync } <span class="imp">from</span> <span class="str">"node:fs"</span>;
+<span class="imp">import</span> { homedir } <span class="imp">from</span> <span class="str">"node:os"</span>;
+<span class="imp">import</span> { dirname, join, resolve } <span class="imp">from</span> <span class="str">"node:path"</span>;
+<span class="imp">import</span> { spawnSync } <span class="imp">from</span> <span class="str">"node:child_process"</span>;
+<span class="imp">import</span> { fileURLToPath } <span class="imp">from</span> <span class="str">"node:url"</span>;
+
+<span class="kw">const</span> scriptDir = dirname(fileURLToPath(<span class="kw">import</span>.meta.url));
+<span class="kw">const</span> projectRoot = resolve(scriptDir, <span class="str">".."</span>);
+<span class="kw">const</span> cliPath = shPath(join(projectRoot, <span class="str">"bin"</span>, <span class="str">"codex-prepush-review.js"</span>));
+<span class="kw">const</span> hooksDir = join(homedir(), <span class="str">".git-hooks"</span>);
+<span class="kw">const</span> hookPath = join(hooksDir, <span class="str">"pre-push"</span>);
+
+mkdirSync(hooksDir, { recursive: <span class="kw">true</span> });
+
+<span class="kw">const</span> hook = <span class="str">`#!/bin/sh
+# Global pre-push hook installed by codex-prepush-review.
+# To keep a repository-specific hook, place it at .git/hooks/pre-push.local.
+
+tmp="\\${TMPDIR:-/tmp}/codex-prepush-review-$$.refs"
+cat > "$tmp"
+
+git_dir="$(git rev-parse --git-dir 2>/dev/null)"
+...
+node "${cliPath}" < "$tmp"
+status=$?
+rm -f "$tmp"
+exit "$status"
+`</span>;
+
+writeFileSync(hookPath, hook, <span class="str">"utf8"</span>);
+chmodSync(hookPath, <span class="num">0o755</span>);
+
+<span class="kw">const</span> config = run(<span class="str">"git"</span>, [<span class="str">"config"</span>, <span class="str">"--global"</span>, <span class="str">"core.hooksPath"</span>, shPath(hooksDir)]);
+console.log(<span class="str">`Installed global pre-push hook: ${hookPath}`</span>);
+console.log(<span class="str">`Configured Git: core.hooksPath=${shPath(hooksDir)}`</span>);</pre>
+        </div>
+      </div>
+
+      <!-- scripts/install-hook.js -->
+      <div class="code-panel" id="codex-file-hook">
+        <div class="code-wrapper">
+          <button class="copy-btn" data-target="codex-file-hook" id="copy-hook-js">コピー</button>
+          <pre><span class="cmt">#!/usr/bin/env node</span>
+<span class="imp">import</span> { chmodSync, writeFileSync } <span class="imp">from</span> <span class="str">"node:fs"</span>;
+<span class="imp">import</span> { join } <span class="imp">from</span> <span class="str">"node:path"</span>;
+<span class="imp">import</span> { spawnSync } <span class="imp">from</span> <span class="str">"node:child_process"</span>;
+
+<span class="kw">function</span> <span class="fn">run</span>(command, args) {
+  <span class="kw">return</span> spawnSync(command, args, { encoding: <span class="str">"utf8"</span> });
+}
+
+<span class="kw">const</span> gitDir = run(<span class="str">"git"</span>, [<span class="str">"rev-parse"</span>, <span class="str">"--git-dir"</span>]);
+<span class="kw">if</span> (gitDir.status !== <span class="num">0</span>) {
+  console.error(<span class="str">"install-hook must be run inside a Git repository."</span>);
+  process.exit(<span class="num">1</span>);
+}
+
+<span class="kw">const</span> hookPath = join(gitDir.stdout.trim(), <span class="str">"hooks"</span>, <span class="str">"pre-push"</span>);
+<span class="kw">const</span> hook = <span class="str">`#!/bin/sh
+# Installed by codex-prepush-review.
+node bin/codex-prepush-review.js
+`</span>;
+
+writeFileSync(hookPath, hook, <span class="str">"utf8"</span>);
+chmodSync(hookPath, <span class="num">0o755</span>);
+console.log(<span class="str">`Installed pre-push hook: ${hookPath}`</span>);</pre>
+        </div>
+      </div>
+
+      <!-- test -->
+      <div class="code-panel" id="codex-file-test">
+        <div class="code-wrapper">
+          <button class="copy-btn" data-target="codex-file-test" id="copy-test-js">コピー</button>
+          <pre><span class="imp">import</span> assert <span class="imp">from</span> <span class="str">"node:assert/strict"</span>;
+<span class="imp">import</span> { execFileSync, spawnSync } <span class="imp">from</span> <span class="str">"node:child_process"</span>;
+<span class="imp">import</span> { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } <span class="imp">from</span> <span class="str">"node:fs"</span>;
+<span class="imp">import</span> test <span class="imp">from</span> <span class="str">"node:test"</span>;
+<span class="imp">import</span> { buildReviewPrompt, chooseBase, formatReviewBlock, parsePrePushStdin }
+  <span class="imp">from</span> <span class="str">"../bin/codex-prepush-review.js"</span>;
+
+test(<span class="str">"parsePrePushStdin reads Git pre-push ref lines"</span>, () =&gt; {
+  <span class="kw">const</span> refs = parsePrePushStdin(<span class="str">"refs/heads/main abc refs/heads/main def\n"</span>);
+  assert.deepEqual(refs, [{
+    localRef: <span class="str">"refs/heads/main"</span>, localSha: <span class="str">"abc"</span>,
+    remoteRef: <span class="str">"refs/heads/main"</span>, remoteSha: <span class="str">"def"</span>
+  }]);
+});
+
+test(<span class="str">"formatReviewBlock creates a UI-friendly block"</span>, () =&gt; {
+  <span class="kw">const</span> block = formatReviewBlock({ <span class="cmt">/* ... */</span> });
+  assert.match(block, <span class="op">/CODEX PRE-PUSH REVIEW BEGIN/</span>);
+  assert.match(block, <span class="op">/CODEX PRE-PUSH REVIEW END/</span>);
+});
+
+test(<span class="str">"buildReviewPrompt asks for Japanese product-quality evaluation"</span>, () =&gt; {
+  <span class="kw">const</span> prompt = buildReviewPrompt();
+  assert.match(prompt, <span class="op">/Japanese|日本語/</span>);
+  assert.match(prompt, <span class="op">/完成度20%/</span>);
+});
+
+test(<span class="str">"dry run prints review context without invoking Codex"</span>, () =&gt; {
+  <span class="kw">const</span> dir = makeRepo();
+  <span class="cmt">// ... creates temp repo, commits, runs CLI with DRY_RUN=1 ...</span>
+  assert.match(result.stdout, <span class="op">/dry run completed/</span>);
+});
+
+test(<span class="str">"successful Codex review allows the push"</span>, () =&gt; {
+  <span class="kw">const</span> dir = makeRepo();
+  <span class="cmt">// ... mock codex command, verify block output ...</span>
+  assert.match(result.stdout, <span class="op">/CODEX PRE-PUSH REVIEW BEGIN/</span>);
+});</pre>
+        </div>
+      </div>
+
+      <!-- package.json -->
+      <div class="code-panel" id="codex-file-pkg">
+        <div class="code-wrapper">
+          <button class="copy-btn" data-target="codex-file-pkg" id="copy-pkg-json">コピー</button>
+          <pre>{
+  <span class="fn">"name"</span>: <span class="str">"codex-prepush-review"</span>,
+  <span class="fn">"version"</span>: <span class="str">"0.1.0"</span>,
+  <span class="fn">"private"</span>: <span class="kw">true</span>,
+  <span class="fn">"description"</span>: <span class="str">"Pre-push Git hook that runs Codex CLI review on outgoing changes."</span>,
+  <span class="fn">"type"</span>: <span class="str">"module"</span>,
+  <span class="fn">"bin"</span>: {
+    <span class="fn">"codex-prepush-review"</span>: <span class="str">"./bin/codex-prepush-review.js"</span>
+  },
+  <span class="fn">"scripts"</span>: {
+    <span class="fn">"install-hook"</span>: <span class="str">"node scripts/install-hook.js"</span>,
+    <span class="fn">"install-global-hook"</span>: <span class="str">"node scripts/install-global-hook.js"</span>,
+    <span class="fn">"review"</span>: <span class="str">"node bin/codex-prepush-review.js"</span>,
+    <span class="fn">"test"</span>: <span class="str">"node --test"</span>
+  },
+  <span class="fn">"engines"</span>: {
+    <span class="fn">"node"</span>: <span class="str">">=20"</span>
+  }
+}</pre>
+        </div>
+      </div>
+
+      <!-- README.md -->
+      <div class="code-panel" id="codex-file-readme">
+        <div class="code-wrapper">
+          <button class="copy-btn" data-target="codex-file-readme" id="copy-readme">コピー</button>
+          <pre><span class="hdr"># codex-prepush-review</span>
+
+Runs <span class="code-inline">codex review</span> before <span class="code-inline">git push</span> and prints the review to command output.
+
+This tool does not save review files. The intended workflow is:
+
+<span class="shell">  User asks an agent to push
+  → Agent runs git push
+  → Git pre-push hook runs Codex review
+  → Agent copies the CODEX PRE-PUSH REVIEW block into the UI chat</span>
+
+<span class="hdr">## Requirements</span>
+<span class="bullet">-</span> Node.js 20 or newer
+<span class="bullet">-</span> Git
+<span class="bullet">-</span> Codex CLI
+
+<span class="hdr">## Install For All Repositories</span>
+<span class="shell">  npm install
+  npm run install-global-hook</span>
+
+This sets Git's global <span class="code-inline">core.hooksPath</span> to <span class="code-inline">~/.git-hooks</span>,
+so the same pre-push hook runs for all repositories on this machine.
+
+<span class="hdr">## Output</span>
+
+On push, the hook prints a block like this:
+
+<span class="str">  ===== CODEX PRE-PUSH REVIEW BEGIN =====
+  Repository: C:\path\to\repo
+  Branch: main
+  Base: origin/main
+  ...
+  Review:
+  完成度80%
+  ...
+  ===== CODEX PRE-PUSH REVIEW END =====</span>
+
+<span class="hdr">## Manual Run</span>
+<span class="shell">  npm run review</span>
+
+<span class="hdr">## Test</span>
+<span class="shell">  npm test</span></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="footer">
+  codex-prepush-review v0.1.0 — Claude &amp; Codex Viewer
+</div>
+
+<script>
+  // ===== Tool tabs =====
+  const toolTabs = document.querySelectorAll('.tool-tab');
+  const toolPanels = document.querySelectorAll('.tool-panel');
+
+  toolTabs.forEach(tab => {
+    tab.addEventListener('click', () => {
+      const tool = tab.dataset.tool;
+      toolTabs.forEach(t => t.classList.remove('active'));
+      tab.classList.add('active');
+      toolPanels.forEach(p => {
+        p.classList.remove('active');
+        if (p.id === `panel-${tool}`) p.classList.add('active');
+      });
+    });
+  });
+
+  // ===== File tabs (scoped per card) =====
+  document.querySelectorAll('.file-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      const card = tab.closest('.card');
+      card.querySelectorAll('.file-tab').forEach(t => t.classList.remove('active'));
+      card.querySelectorAll('.code-panel').forEach(p => p.classList.remove('active'));
+      tab.classList.add('active');
+      const panel = document.getElementById(tab.dataset.panel);
+      if (panel) panel.classList.add('active');
+    });
+  });
+
+  // ===== Copy buttons =====
+  document.querySelectorAll('.copy-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const panel = document.getElementById(btn.dataset.target);
+      if (!panel) return;
+      const pre = panel.querySelector('pre');
+      if (!pre) return;
+      navigator.clipboard.writeText(pre.textContent).then(() => {
+        btn.textContent = 'コピー済み ✓';
+        btn.classList.add('copied');
+        setTimeout(() => {
+          btn.textContent = 'コピー';
+          btn.classList.remove('copied');
+        }, 2000);
+      });
+    });
+  });
+</script>
+
+</body>
+</html>
